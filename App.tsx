@@ -17,12 +17,19 @@ import {
   DownloadIcon,
   SendIcon,
   StarIcon,
-  MailIcon
+  MailIcon,
+  TrendingUpIcon,
+  ZapIcon
 } from './components/Icons';
-import { Course, Lesson, UserProfile, QuizQuestion, Comment, Badge } from './types';
-import { generateCourseStructure, generateQuizForLesson } from './services/geminiService';
+import { Course, Lesson, UserProfile, QuizQuestion, Comment, Badge, QuizHistoryEntry } from './types';
+import { generateCourseStructure, generateAdaptiveQuiz, generateCertificateText } from './services/geminiService';
 import { loginUser, registerUser, logoutUser, getCurrentUser } from './services/authService';
 import { supabase } from './services/supabaseService';
+import { getDifficultyForLesson, addQuizResult, getDifficultyLabel, getGlobalAverageScore } from './services/adaptiveQuizService';
+import AIChatTutor from './components/AIChatTutor';
+import PersonalDashboard from './components/PersonalDashboard';
+import LessonSummaryCard from './components/LessonSummaryCard';
+import CertificateModal from './components/CertificateModal';
 
 // --- Types & Interfaces for App State ---
 
@@ -170,6 +177,7 @@ const Sidebar = ({ activeView, setView }: { activeView: string, setView: (v: str
       {[
         { id: 'dashboard', label: 'Tableau de bord', icon: HomeIcon },
         { id: 'explore', label: 'Explorer', icon: SearchIcon },
+        { id: 'suivi', label: 'Mon Suivi', icon: TrendingUpIcon },
         { id: 'certificates', label: 'Certifications', icon: AwardIcon },
         { id: 'profile', label: 'Mon Profil', icon: UserIcon },
       ].map((item) => (
@@ -598,8 +606,44 @@ const Explore = ({ courses, onSelectCourse }: { courses: Course[], onSelectCours
     );
 };
 
-const Certificates = ({ courses }: { courses: Course[] }) => {
+const Certificates = ({ courses, user, quizHistory }: { courses: Course[]; user: UserProfile; quizHistory: QuizHistoryEntry[] }) => {
     const completedCourses = courses.filter(c => c.progress === 100);
+    const [certTexts, setCertTexts] = useState<Record<string, string>>({});
+    const [loadingCerts, setLoadingCerts] = useState<Record<string, boolean>>({});
+    const [selectedCert, setSelectedCert] = useState<Course | null>(null);
+
+    const getCompletionDate = (course: Course, history: QuizHistoryEntry[]) => {
+        const lessonIds = new Set<string>();
+        course.modules.forEach(m => m.lessons.forEach(l => lessonIds.add(l.id)));
+        
+        const courseHistory = history.filter(h => lessonIds.has(h.lessonId));
+        if (courseHistory.length === 0) {
+            return "15 Juin 2026"; // Fallback for pre-completed mock courses
+        }
+        
+        const sorted = [...courseHistory].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+        const dateObj = new Date(sorted[0].date);
+        
+        return dateObj.toLocaleDateString('fr-FR', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric'
+        });
+    };
+
+    const handleGenerateCertText = async (course: Course) => {
+        setLoadingCerts(prev => ({ ...prev, [course.id]: true }));
+        try {
+            const avgScore = getGlobalAverageScore(quizHistory);
+            const text = await generateCertificateText(user.name, course.title, course.instructor, avgScore);
+            setCertTexts(prev => ({ ...prev, [course.id]: text }));
+        } catch {
+            // generateCertificateText already returns a fallback — this is a safety net
+            setCertTexts(prev => ({ ...prev, [course.id]: `${user.name} a brillamment complété le cours "${course.title}" et maîtrise désormais l'ensemble des compétences enseignées.` }));
+        } finally {
+            setLoadingCerts(prev => ({ ...prev, [course.id]: false }));
+        }
+    };
 
     return (
         <div className="p-8 max-w-7xl mx-auto ml-20 lg:ml-64 animate-fade-in">
@@ -618,20 +662,41 @@ const Certificates = ({ courses }: { courses: Course[] }) => {
                                 </div>
                                 <div className="text-right">
                                     <span className="block text-xs text-slate-400 uppercase font-bold tracking-wider">Complété le</span>
-                                    <span className="font-mono text-slate-600">12 Oct 2023</span>
+                                    <span className="font-mono text-slate-600">{getCompletionDate(course, quizHistory)}</span>
                                 </div>
                             </div>
                             
                             <h3 className="text-xl font-bold text-slate-800 mb-2">{course.title}</h3>
-                            <p className="text-slate-500 text-sm mb-6">Instructeur: {course.instructor}</p>
+                            <p className="text-slate-500 text-sm mb-4">Instructeur: {course.instructor}</p>
+
+                            {/* AI-generated personalized summary — optional, non-blocking */}
+                            {certTexts[course.id] && (
+                                <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-4 mb-4">
+                                    <p className="text-sm text-indigo-800 leading-relaxed italic">
+                                        "{certTexts[course.id]}"
+                                    </p>
+                                </div>
+                            )}
                             
                             <div className="border-t border-slate-100 pt-4 flex gap-3">
-                                <button className="flex-1 flex items-center justify-center gap-2 bg-slate-900 text-white py-2 rounded-lg font-medium hover:bg-slate-800 transition">
+                                <button 
+                                    onClick={() => setSelectedCert(course)}
+                                    className="flex-1 flex items-center justify-center gap-2 bg-slate-900 text-white py-2 rounded-lg font-medium hover:bg-slate-800 transition"
+                                >
                                     <DownloadIcon className="w-4 h-4" />
-                                    <span>Télécharger</span>
+                                    <span>Afficher / Télécharger</span>
                                 </button>
-                                <button className="flex items-center justify-center px-4 py-2 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-600 transition">
-                                    <SparklesIcon className="w-4 h-4" />
+                                <button
+                                    onClick={() => handleGenerateCertText(course)}
+                                    disabled={loadingCerts[course.id]}
+                                    className="flex items-center justify-center gap-1.5 px-4 py-2 border border-slate-200 rounded-lg hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-600 text-slate-600 transition disabled:opacity-50"
+                                    title="Générer un résumé IA personnalisé"
+                                >
+                                    {loadingCerts[course.id] ? (
+                                        <div className="w-4 h-4 border-2 border-indigo-400/30 border-t-indigo-500 rounded-full animate-spin" />
+                                    ) : (
+                                        <SparklesIcon className="w-4 h-4" />
+                                    )}
                                 </button>
                             </div>
                         </div>
@@ -648,6 +713,15 @@ const Certificates = ({ courses }: { courses: Course[] }) => {
                     </p>
                     <button className="text-indigo-600 font-bold hover:underline">Explorer les cours disponibles</button>
                 </div>
+            )}
+
+            {selectedCert && (
+                <CertificateModal
+                    course={selectedCert}
+                    user={user}
+                    completionDate={getCompletionDate(selectedCert, quizHistory)}
+                    onClose={() => setSelectedCert(null)}
+                />
             )}
         </div>
     );
@@ -786,12 +860,16 @@ const CoursePlayer = ({
   course, 
   onBack,
   onCompleteLesson,
-  onUpdatePoints
+  onUpdatePoints,
+  quizHistory,
+  onSaveQuizResult
 }: { 
   course: Course, 
   onBack: () => void,
   onCompleteLesson: (courseId: string, lessonId: string) => void,
-  onUpdatePoints: (pts: number) => void
+  onUpdatePoints: (pts: number) => void,
+  quizHistory?: QuizHistoryEntry[],
+  onSaveQuizResult?: (lessonId: string, score: number, difficulty: 'easy' | 'medium' | 'hard') => void
 }) => {
   const [currentModuleIndex, setCurrentModuleIndex] = useState(0);
   const [currentLessonIndex, setCurrentLessonIndex] = useState(0);
@@ -803,6 +881,7 @@ const CoursePlayer = ({
   const [quizLoading, setQuizLoading] = useState(false);
   const [quizData, setQuizData] = useState<QuizQuestion[] | null>(null);
   const [quizScore, setQuizScore] = useState<number | null>(null);
+  const [currentDifficulty, setCurrentDifficulty] = useState<'easy' | 'medium' | 'hard'>('easy');
   
   // Comments State
   const [comments, setComments] = useState<Comment[]>(INITIAL_COMMENTS);
@@ -826,8 +905,11 @@ const CoursePlayer = ({
     setQuizLoading(true);
     setShowQuiz(true);
     setActiveTab('content'); // Ensure we are on content tab
+    // Adaptive difficulty — computed from past scores (pure logic, no AI)
+    const difficulty = getDifficultyForLesson(currentLesson.id, quizHistory || []);
+    setCurrentDifficulty(difficulty);
     try {
-      const data = await generateQuizForLesson(currentLesson.title, currentLesson.content);
+      const data = await generateAdaptiveQuiz(currentLesson.title, currentLesson.content, difficulty);
       if (data && data.questions) {
         setQuizData(data.questions);
       } else {
@@ -853,6 +935,10 @@ const CoursePlayer = ({
     if (percentage >= 70) {
       onUpdatePoints(50);
       onCompleteLesson(course.id, currentLesson.id);
+    }
+    // Record result for adaptive difficulty — read-only, does NOT affect grading
+    if (onSaveQuizResult) {
+      onSaveQuizResult(currentLesson.id, percentage, currentDifficulty);
     }
   };
 
@@ -976,7 +1062,13 @@ const CoursePlayer = ({
               showQuiz ? (
                 <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
                 <div className="flex justify-between items-center mb-6">
-                    <h2 className="text-2xl font-bold text-slate-800">Quiz: {currentLesson.title}</h2>
+                    <div>
+                      <h2 className="text-2xl font-bold text-slate-800">Quiz: {currentLesson.title}</h2>
+                      <span className={`inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-full mt-1.5 ${getDifficultyLabel(currentDifficulty).color}`}>
+                        <ZapIcon className="w-3 h-3" />
+                        {getDifficultyLabel(currentDifficulty).label}
+                      </span>
+                    </div>
                     <button onClick={() => setShowQuiz(false)} className="text-slate-400 hover:text-slate-600">Fermer</button>
                 </div>
 
@@ -1010,13 +1102,16 @@ const CoursePlayer = ({
                 <div className="animate-fade-in-up">
                     <div className="flex items-center justify-between mb-6">
                         <h2 className="text-2xl font-bold text-slate-800">À propos de cette leçon</h2>
-                        <button 
-                        onClick={handleTakeQuiz}
-                        className="flex items-center gap-2 bg-indigo-600 text-white px-5 py-2 rounded-lg font-bold hover:bg-indigo-700 transition shadow-lg shadow-indigo-200"
-                        >
-                        <SparklesIcon className="w-5 h-5" />
-                        Passer le Quiz IA
-                        </button>
+                        <div className="flex items-center gap-3">
+                            <LessonSummaryCard lessonTitle={currentLesson.title} lessonContent={currentLesson.content} />
+                            <button 
+                            onClick={handleTakeQuiz}
+                            className="flex items-center gap-2 bg-indigo-600 text-white px-5 py-2 rounded-lg font-bold hover:bg-indigo-700 transition shadow-lg shadow-indigo-200"
+                            >
+                            <SparklesIcon className="w-5 h-5" />
+                            Passer le Quiz IA
+                            </button>
+                        </div>
                     </div>
                     <div className="prose prose-slate max-w-none text-slate-600 leading-relaxed bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
                         <p className="text-lg">{currentLesson.content}</p>
@@ -1168,6 +1263,8 @@ const CoursePlayer = ({
             ))}
          </div>
       </div>
+      {/* AI Chat Tutor — fixed overlay, isolated component */}
+      <AIChatTutor lessonTitle={currentLesson.title} lessonContent={currentLesson.content} />
     </div>
   );
 };
@@ -1306,6 +1403,8 @@ const App: React.FC = () => {
   const [isGeneratorOpen, setIsGeneratorOpen] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [isLoadingUser, setIsLoadingUser] = useState(false);
+  // Adaptive quiz engine — persists quiz results across lessons
+  const [quizHistory, setQuizHistory] = useState<QuizHistoryEntry[]>([]);
 
   // Load user data from Supabase
   const loadUserData = async (userId: string, email: string, name: string) => {
@@ -1323,15 +1422,56 @@ const App: React.FC = () => {
         console.error('Error loading profile:', error);
       }
 
+      const history = userProfile?.quiz_history || [];
       const userData: UserProfile = {
         name: name || email,
         points: userProfile?.points || 0,
         level: userProfile?.level || 1,
         badges: userProfile?.badges || [],
-        enrolledCourses: userProfile?.enrolledCourses || []
+        enrolledCourses: userProfile?.enrolled_courses || [],
+        quizHistory: history
       };
 
       setUser(userData);
+      setQuizHistory(history);
+      
+      // Reconstruct course progress based on user's quiz history (score >= 70%)
+      setCourses(prev => {
+        const completedLessonIds = new Set<string>();
+        history.forEach((h: any) => {
+          if (h.score >= 70) {
+            completedLessonIds.add(h.lessonId);
+          }
+        });
+
+        return INITIAL_COURSES.map(c => {
+          const newModules = c.modules.map(m => {
+            const newLessons = m.lessons.map(l => {
+              const isCompleted = completedLessonIds.has(l.id);
+              return { ...l, completed: isCompleted };
+            });
+            return { ...m, lessons: newLessons };
+          });
+
+          // Recalculate progress
+          let total = 0;
+          let completed = 0;
+          newModules.forEach(m => {
+            m.lessons.forEach(l => {
+              total++;
+              if (l.completed) completed++;
+            });
+          });
+          const progress = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+          return {
+            ...c,
+            modules: newModules,
+            progress
+          };
+        });
+      });
+
       setIsLoadingUser(false);
       return userData;
     } catch (error) {
@@ -1344,9 +1484,12 @@ const App: React.FC = () => {
         points: 0,
         level: 1,
         badges: [],
-        enrolledCourses: []
+        enrolledCourses: [],
+        quizHistory: []
       };
       setUser(fallbackUser);
+      setQuizHistory([]);
+      setCourses(INITIAL_COURSES);
       return fallbackUser;
     }
   };
@@ -1358,6 +1501,20 @@ const App: React.FC = () => {
     setTimeout(() => {
       setNotifications(prev => prev.filter(n => n.id !== id));
     }, 4000);
+  };
+
+  // Adaptive Quiz — saves a quiz result (immutable, additive, no grading impact)
+  const handleSaveQuizResult = (lessonId: string, score: number, difficulty: 'easy' | 'medium' | 'hard') => {
+    setQuizHistory(prev => {
+      const updatedHistory = addQuizResult(prev, lessonId, score, difficulty);
+      setUser(u => {
+        if (!u) return u;
+        const updatedUser = { ...u, quizHistory: updatedHistory };
+        saveUserData(updatedUser);
+        return updatedUser;
+      });
+      return updatedHistory;
+    });
   };
 
   // Helper to simulate course generation
@@ -1444,8 +1601,9 @@ const App: React.FC = () => {
         .update({
           points: userData.points,
           level: userData.level,
-          badges: userData.badges,
-          enrolledCourses: userData.enrolledCourses
+          badges: userData.badges || [],
+          enrolled_courses: userData.enrolledCourses || [],
+          quiz_history: userData.quizHistory || []
         })
         .eq('id', authUser.id);
 
@@ -1561,6 +1719,8 @@ const App: React.FC = () => {
           onBack={() => setSelectedCourse(null)}
           onUpdatePoints={updatePoints}
           onCompleteLesson={completeLesson}
+          quizHistory={quizHistory}
+          onSaveQuizResult={handleSaveQuizResult}
         />
       ) : view === 'dashboard' ? (
         <Dashboard 
@@ -1572,7 +1732,9 @@ const App: React.FC = () => {
       ) : view === 'explore' ? (
           <Explore courses={courses} onSelectCourse={(c) => setSelectedCourse(c)} />
       ) : view === 'certificates' ? (
-          <Certificates courses={courses} />
+          <Certificates courses={courses} user={user} quizHistory={quizHistory} />
+      ) : view === 'suivi' ? (
+          <PersonalDashboard user={user} courses={courses} quizHistory={quizHistory} onSelectCourse={(c) => setSelectedCourse(c)} />
       ) : view === 'profile' ? (
           <Profile user={user} courses={courses} onLogout={() => setIsAuthenticated(false)} />
       ) : null}

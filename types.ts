@@ -46,6 +46,7 @@ export interface UserProfile {
   level: number;
   badges: Badge[];
   enrolledCourses: string[]; // Course IDs
+  quizHistory?: QuizHistoryEntry[];
 }
 
 export interface Comment {
@@ -54,4 +55,26 @@ export interface Comment {
   text: string;
   date: string;
   likes: number;
+}
+
+// --- AI Feature Types ---
+
+export interface ChatMessage {
+  role: 'user' | 'model';
+  text: string;
+}
+
+export interface QuizHistoryEntry {
+  lessonId: string;
+  score: number; // 0–100 percentage
+  difficulty: 'easy' | 'medium' | 'hard';
+  date: string; // ISO string
+}
+
+export interface RevisionTask {
+  id: string;
+  concept: string;
+  priority: 'HAUTE' | 'MOYENNE' | 'BASSE';
+  action: string;
+  completed?: boolean;
 }
