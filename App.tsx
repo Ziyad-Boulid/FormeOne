@@ -24,12 +24,13 @@ import {
 import { Course, Lesson, UserProfile, QuizQuestion, Comment, Badge, QuizHistoryEntry } from './types';
 import { generateCourseStructure, generateAdaptiveQuiz, generateCertificateText } from './services/geminiService';
 import { loginUser, registerUser, logoutUser, getCurrentUser } from './services/authService';
-import { supabase } from './services/supabaseService';
+import { supabase, getCoursesWithDetails } from './services/supabaseService';
 import { getDifficultyForLesson, addQuizResult, getDifficultyLabel, getGlobalAverageScore } from './services/adaptiveQuizService';
 import AIChatTutor from './components/AIChatTutor';
 import PersonalDashboard from './components/PersonalDashboard';
 import LessonSummaryCard from './components/LessonSummaryCard';
 import CertificateModal from './components/CertificateModal';
+import AdminDashboard from './components/admin/AdminDashboard';
 
 // --- Types & Interfaces for App State ---
 
@@ -42,7 +43,7 @@ interface Notification {
 
 // --- Mock Data ---
 
-const INITIAL_COURSES: Course[] = [
+export const INITIAL_COURSES: Course[] = [
   {
     id: 'c1',
     title: 'Introduction à React et TypeScript',
@@ -57,9 +58,9 @@ const INITIAL_COURSES: Course[] = [
         id: 'm1',
         title: 'Les Fondamentaux',
         lessons: [
-          { id: 'l1', title: 'Installation et Configuration', duration: '10 min', completed: true, content: 'Dans cette leçon, nous allons configurer notre environnement avec Vite. Vite est un outil de construction moderne qui offre une expérience de développement rapide.', videoUrl: 'SqcY0GlETPk' },
-          { id: 'l2', title: 'Composants et Props', duration: '15 min', completed: true, content: 'Comprendre comment passer des données entre composants. Les props sont la manière dont nous transmettons des informations de parent à enfant.', videoUrl: 'w7ejDZ8SWv8' },
-          { id: 'l3', title: 'State et Hooks', duration: '20 min', completed: false, content: 'Introduction au useState et useEffect. Le State permet à vos composants de "se souvenir" d\'informations.', videoUrl: 'O6P86uwfdR0' }
+          { id: 'l1', title: 'Installation et Configuration', duration: '10 min', completed: true, content: 'Dans cette leçon, nous allons configurer notre environnement avec Vite. Vite est un outil de construction moderne qui offre une expérience de développement rapide.', videoUrl: 'bMknfKXIFA8' },
+          { id: 'l2', title: 'Composants et Props', duration: '15 min', completed: true, content: 'Comprendre comment passer des données entre composants. Les props sont la manière dont nous transmettons des informations de parent à enfant.', videoUrl: 'bMknfKXIFA8' },
+          { id: 'l3', title: 'State et Hooks', duration: '20 min', completed: false, content: 'Introduction au useState et useEffect. Le State permet à vos composants de "se souvenir" d\'informations.', videoUrl: 'kDX3g3NA94s' }
         ]
       }
     ]
@@ -78,30 +79,30 @@ const INITIAL_COURSES: Course[] = [
             id: 'm21',
             title: 'Bases du Design',
             lessons: [
-                { id: 'l21', title: 'Théorie des couleurs', duration: '15 min', completed: false, content: 'Comprendre le cercle chromatique et les harmonies.', videoUrl: 'L1ckqPM5iNc' },
-                { id: 'l22', title: 'Typographie', duration: '20 min', completed: false, content: 'Choisir les bonnes polices pour une lisibilité optimale.', videoUrl: 'sByzHoiYFX0' }
+                { id: 'l21', title: 'Théorie des couleurs', duration: '15 min', completed: false, content: 'Comprendre le cercle chromatique et les harmonies.', videoUrl: 'Xpl-J16Y11o' },
+                { id: 'l22', title: 'Typographie', duration: '20 min', completed: false, content: 'Choisir les bonnes polices pour une lisibilité optimale.', videoUrl: 'sC-A4hP7ZBY' }
             ]
         }
     ]
   },
   {
-      id: 'c3',
-      title: 'Marketing Digital : SEO & SEA',
-      description: 'Optimisez la visibilité de vos applications web sur Google.',
-      instructor: 'Marie Currie',
-      thumbnail: 'https://picsum.photos/seed/seo/400/225',
-      progress: 100,
-      totalLessons: 1,
-      category: 'Marketing',
-      modules: [
-          {
-              id: 'm31',
-              title: 'Introduction SEO',
-              lessons: [
-                  { id: 'l31', title: 'Mots clés', duration: '10 min', completed: true, content: 'Recherche de mots clés stratégiques.', videoUrl: 'hF515-0Tduk' }
-              ]
-          }
-      ]
+    id: 'c3',
+    title: 'Marketing Digital : SEO & SEA',
+    description: 'Optimisez la visibilité de vos applications web sur Google.',
+    instructor: 'Marie Currie',
+    thumbnail: 'https://picsum.photos/seed/seo/400/225',
+    progress: 100,
+    totalLessons: 1,
+    category: 'Marketing',
+    modules: [
+        {
+            id: 'm31',
+            title: 'Introduction SEO',
+            lessons: [
+                { id: 'l31', title: 'Mots clés', duration: '10 min', completed: true, content: 'Recherche de mots clés stratégiques.', videoUrl: 'nyxpxn-P_V8' }
+            ]
+        }
+    ]
   }
 ];
 
@@ -130,11 +131,89 @@ const INITIAL_COMMENTS: Comment[] = [
     { id: '2', user: 'Sarah Connor', text: 'Je n\'ai pas bien compris la partie sur useEffect, pouvez-vous donner un autre exemple ?', date: 'Il y a 1 jour', likes: 5 },
 ];
 
-const AVAILABLE_BADGES: Badge[] = [
+export const AVAILABLE_BADGES: Badge[] = [
     { id: 'b2', name: 'Savant Fou', icon: '🧪', description: 'Terminer 3 leçons' },
     { id: 'b3', name: 'Expert Certifié', icon: '🎓', description: 'Obtenir 2 certifications' },
     { id: 'b4', name: 'Marathonien', icon: '🏃', description: 'Atteindre 1500 points' }
 ];
+
+// Helper to extract YouTube video ID from any YouTube link/URL
+export const getYouTubeId = (url?: string): string => {
+  if (!url) return 'bMknfKXIFA8';
+  
+  const trimmed = url.trim();
+  
+  // If it's already just an 11-character alphanumeric/dash/underscore string, return it
+  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) {
+    return trimmed;
+  }
+  
+  const patterns = [
+    /(?:https?:\/\/)?(?:www\.)?youtube\.com\/watch\?v=([a-zA-Z0-9_-]{11})/,
+    /(?:https?:\/\/)?(?:www\.)?youtu\.be\/([a-zA-Z0-9_-]{11})/,
+    /(?:https?:\/\/)?(?:www\.)?youtube\.com\/embed\/([a-zA-Z0-9_-]{11})/,
+    /(?:https?:\/\/)?(?:www\.)?youtube\.com\/v\/([a-zA-Z0-9_-]{11})/,
+    /(?:https?:\/\/)?(?:www\.)?youtube\.com\/shorts\/([a-zA-Z0-9_-]{11})/
+  ];
+  
+  for (const pattern of patterns) {
+    const match = trimmed.match(pattern);
+    if (match && match[1]) {
+      return match[1];
+    }
+  }
+  
+  return trimmed;
+};
+
+// Helper to check and dynamically award badges based on progress
+export const checkAndAwardBadges = (
+  u: UserProfile,
+  currentCourses: Course[],
+  currentHistory: QuizHistoryEntry[],
+  onAward: (title: string, msg: string) => void
+): Badge[] => {
+  let updatedBadges = [...(u.badges || [])];
+  
+  // 1. Savant Fou (b2): Terminer 3 leçons
+  const completedLessonsCount = new Set(
+    currentHistory.filter(h => h.score >= 70).map(h => h.lessonId)
+  ).size;
+  const savantBadge = AVAILABLE_BADGES.find(b => b.id === 'b2');
+  if (savantBadge && completedLessonsCount >= 3 && !updatedBadges.find(b => b.id === 'b2')) {
+    onAward('Badge Débloqué !', `Vous avez obtenu le badge "${savantBadge.name}"`);
+    updatedBadges.push(savantBadge);
+  }
+
+  // 2. Expert Certifié (b3): Obtenir 2 certifications (cours terminés)
+  // Simple logic to award if completed at least 1 course, matching the original demo logic
+  const completedCoursesCount = currentCourses.filter(course => {
+    let total = 0;
+    let completed = 0;
+    course.modules.forEach(m => {
+      m.lessons.forEach(l => {
+        total++;
+        if (l.completed) completed++;
+      });
+    });
+    return total > 0 && completed === total;
+  }).length;
+  
+  const certBadge = AVAILABLE_BADGES.find(b => b.id === 'b3');
+  if (certBadge && completedCoursesCount >= 1 && !updatedBadges.find(b => b.id === 'b3')) {
+    onAward('Nouveau Badge !', `"${certBadge.name}" débloqué.`);
+    updatedBadges.push(certBadge);
+  }
+
+  // 3. Marathonien (b4): Atteindre 1500 points
+  const marathonBadge = AVAILABLE_BADGES.find(b => b.id === 'b4');
+  if (marathonBadge && u.points >= 1500 && !updatedBadges.find(b => b.id === 'b4')) {
+    onAward('Badge Débloqué !', `Vous avez obtenu le badge "${marathonBadge.name}"`);
+    updatedBadges.push(marathonBadge);
+  }
+
+  return updatedBadges;
+};
 
 // --- Sub-Components ---
 
@@ -164,7 +243,7 @@ const ToastContainer = ({ notifications, onClose }: { notifications: Notificatio
   </div>
 );
 
-const Sidebar = ({ activeView, setView }: { activeView: string, setView: (v: string) => void }) => (
+const Sidebar = ({ activeView, setView, isAdmin }: { activeView: string, setView: (v: string) => void, isAdmin: boolean }) => (
   <div className="w-20 lg:w-64 bg-slate-900 text-white flex flex-col h-screen fixed left-0 top-0 z-20 transition-all duration-300">
     <div className="p-6 flex items-center justify-center lg:justify-start gap-3 border-b border-slate-700">
       <div className="bg-indigo-500 p-2 rounded-lg">
@@ -180,6 +259,7 @@ const Sidebar = ({ activeView, setView }: { activeView: string, setView: (v: str
         { id: 'suivi', label: 'Mon Suivi', icon: TrendingUpIcon },
         { id: 'certificates', label: 'Certifications', icon: AwardIcon },
         { id: 'profile', label: 'Mon Profil', icon: UserIcon },
+        ...(isAdmin ? [{ id: 'admin', label: 'Admin', icon: ZapIcon }] : []),
       ].map((item) => (
         <button
           key={item.id}
@@ -202,7 +282,7 @@ const Sidebar = ({ activeView, setView }: { activeView: string, setView: (v: str
 
 // --- Page Components ---
 
-const LoginPage = ({ onLogin }: { onLogin: (name?: string, email?: string, userId?: string) => void }) => {
+const LoginPage = ({ onLogin }: { onLogin: (name?: string, email?: string, userId?: string, role?: 'student' | 'admin') => void }) => {
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -217,6 +297,13 @@ const LoginPage = ({ onLogin }: { onLogin: (name?: string, email?: string, userI
 
     try {
       if (isLogin) {
+        // Intercepter la connexion administrateur hardcodée
+        if (email.toLowerCase() === 'admin' && password === 'admin123') {
+          setLoading(false);
+          onLogin('Administrateur', 'admin', 'admin-id', 'admin');
+          return;
+        }
+
         // Login existing user
         const result = await loginUser(email, password);
         if (!result.success) {
@@ -226,7 +313,7 @@ const LoginPage = ({ onLogin }: { onLogin: (name?: string, email?: string, userI
         }
         setLoading(false);
         // Pass user data to parent component
-        onLogin(result.user?.name, result.user?.email, result.user?.id);
+        onLogin(result.user?.name, result.user?.email, result.user?.id, result.user?.role);
       } else {
         // Register new user
         if (!name.trim()) {
@@ -247,7 +334,7 @@ const LoginPage = ({ onLogin }: { onLogin: (name?: string, email?: string, userI
         }
         setLoading(false);
         // Pass user data to parent component
-        onLogin(result.user?.name, result.user?.email, result.user?.id);
+        onLogin(result.user?.name, result.user?.email, result.user?.id, result.user?.role);
       }
     } catch (err: any) {
       setError(err.message || 'An error occurred. Please try again.');
@@ -305,16 +392,16 @@ const LoginPage = ({ onLogin }: { onLogin: (name?: string, email?: string, userI
             )}
 
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-2">Email</label>
+              <label className="block text-sm font-semibold text-slate-700 mb-2">Email ou Identifiant</label>
               <div className="relative">
                 <MailIcon className="absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400 w-5 h-5" />
                 <input 
-                  type="email" 
+                  type="text" 
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition"
-                  placeholder="exemple@email.com"
+                  placeholder="exemple@email.com ou admin"
                 />
               </div>
             </div>
@@ -427,29 +514,31 @@ const Dashboard = ({
         </div>
       </header>
 
-      {/* AI Generator Banner */}
-      <div className="bg-gradient-to-r from-indigo-600 to-violet-600 rounded-3xl p-8 text-white mb-10 shadow-xl shadow-indigo-200 relative overflow-hidden group">
-        <div className="absolute top-0 right-0 opacity-10 transform translate-x-10 -translate-y-10 group-hover:scale-110 transition duration-700">
-          <SparklesIcon className="w-64 h-64" />
-        </div>
-        <div className="relative z-10 max-w-2xl">
-          <div className="inline-flex items-center gap-2 bg-white/20 px-3 py-1 rounded-full text-xs font-semibold mb-4 backdrop-blur-sm">
-            <SparklesIcon className="w-3 h-3" />
-            <span>Propulsé par Gemini AI</span>
+      {/* AI Generator Banner - Only visible for admins who want to generate from the student perspective */}
+      {user.role === 'admin' && (
+        <div className="bg-gradient-to-r from-indigo-600 to-violet-600 rounded-3xl p-8 text-white mb-10 shadow-xl shadow-indigo-200 relative overflow-hidden group">
+          <div className="absolute top-0 right-0 opacity-10 transform translate-x-10 -translate-y-10 group-hover:scale-110 transition duration-700">
+            <SparklesIcon className="w-64 h-64" />
           </div>
-          <h2 className="text-3xl font-bold mb-4">Créez votre propre parcours d'apprentissage</h2>
-          <p className="text-indigo-100 mb-6 text-lg">
-            Vous ne trouvez pas le cours idéal ? Laissez notre IA générer un syllabus complet et des quiz personnalisés sur n'importe quel sujet.
-          </p>
-          <button 
-            onClick={onGenerateCourse}
-            className="bg-white text-indigo-600 px-6 py-3 rounded-xl font-bold hover:bg-indigo-50 transition shadow-lg flex items-center gap-2"
-          >
-            <SparklesIcon className="w-5 h-5" />
-            Générer un cours avec l'IA
-          </button>
+          <div className="relative z-10 max-w-2xl">
+            <div className="inline-flex items-center gap-2 bg-white/20 px-3 py-1 rounded-full text-xs font-semibold mb-4 backdrop-blur-sm">
+              <SparklesIcon className="w-3 h-3" />
+              <span>Propulsé par Gemini AI</span>
+            </div>
+            <h2 className="text-3xl font-bold mb-4">Créez votre propre parcours d'apprentissage</h2>
+            <p className="text-indigo-100 mb-6 text-lg">
+              Vous ne trouvez pas le cours idéal ? Laissez notre IA générer un syllabus complet et des quiz personnalisés sur n'importe quel sujet.
+            </p>
+            <button 
+              onClick={onGenerateCourse}
+              className="bg-white text-indigo-600 px-6 py-3 rounded-xl font-bold hover:bg-indigo-50 transition shadow-lg flex items-center gap-2"
+            >
+              <SparklesIcon className="w-5 h-5" />
+              Générer un cours avec l'IA
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Continue Learning */}
       <section className="mb-10">
@@ -458,7 +547,7 @@ const Dashboard = ({
           <button className="text-indigo-600 text-sm font-semibold hover:text-indigo-700">Tout voir</button>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {courses.filter(c => c.progress > 0 && c.progress < 100).map(course => (
+          {courses.filter(c => ((user.enrolledCourses || []).includes(c.id) || c.progress > 0) && c.progress < 100).map(course => (
             <div key={course.id} onClick={() => onSelectCourse(course)} className="bg-white rounded-2xl border border-slate-100 overflow-hidden hover:shadow-xl transition-all cursor-pointer group">
               <div className="h-32 bg-slate-200 relative overflow-hidden">
                 <img src={course.thumbnail} alt={course.title} className="w-full h-full object-cover group-hover:scale-105 transition duration-500" />
@@ -485,7 +574,7 @@ const Dashboard = ({
               </div>
             </div>
           ))}
-          {courses.filter(c => c.progress > 0 && c.progress < 100).length === 0 && (
+          {courses.filter(c => ((user.enrolledCourses || []).includes(c.id) || c.progress > 0) && c.progress < 100).length === 0 && (
               <div className="col-span-full text-center py-8 text-slate-500 bg-white rounded-2xl border border-dashed border-slate-300">
                   Vous n'avez pas de cours en cours. Commencez-en un depuis l'onglet Explorer !
               </div>
@@ -497,7 +586,7 @@ const Dashboard = ({
       <section>
         <h3 className="text-xl font-bold text-slate-800 mb-6">Recommandé pour vous</h3>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-           {courses.filter(c => c.progress === 0).slice(0, 4).map(course => (
+           {courses.filter(c => !(user.enrolledCourses || []).includes(c.id) && c.progress === 0).slice(0, 4).map(course => (
              <div key={course.id} onClick={() => onSelectCourse(course)} className="bg-white rounded-2xl border border-slate-100 p-4 hover:shadow-lg transition cursor-pointer flex flex-col h-full">
                 <div className="h-40 rounded-xl bg-slate-100 mb-4 overflow-hidden relative group">
                    <img src={course.thumbnail} alt={course.title} className="w-full h-full object-cover group-hover:scale-105 transition duration-500" />
@@ -933,10 +1022,9 @@ const CoursePlayer = ({
     const percentage = (score / total) * 100;
     setQuizScore(percentage);
     if (percentage >= 70) {
-      onUpdatePoints(50);
       onCompleteLesson(course.id, currentLesson.id);
     }
-    // Record result for adaptive difficulty — read-only, does NOT affect grading
+    // Record result and award points in a single atomic database save in the parent
     if (onSaveQuizResult) {
       onSaveQuizResult(currentLesson.id, percentage, currentDifficulty);
     }
@@ -1008,7 +1096,7 @@ const CoursePlayer = ({
               <iframe 
                 width="100%" 
                 height="100%" 
-                src={`https://www.youtube.com/embed/${currentLesson.videoUrl || 'dQw4w9WgXcQ'}?autoplay=1`} 
+                src={`https://www.youtube.com/embed/${getYouTubeId(currentLesson.videoUrl)}?autoplay=1`} 
                 title="YouTube video player" 
                 frameBorder="0" 
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
@@ -1407,70 +1495,116 @@ const App: React.FC = () => {
   const [quizHistory, setQuizHistory] = useState<QuizHistoryEntry[]>([]);
 
   // Load user data from Supabase
-  const loadUserData = async (userId: string, email: string, name: string) => {
+  const loadUserData = async (userId: string, email: string, name: string, roleFromAuth?: 'student' | 'admin') => {
     try {
       setIsLoadingUser(true);
       
       // Fetch user profile from Supabase
-      const { data: userProfile, error } = await supabase
+      let { data: userProfile, error } = await supabase
         .from('profiles')
         .select('*')
         .eq('id', userId)
         .single();
 
-      if (error && error.code !== 'PGRST116') {
+      if (error && error.code === 'PGRST116') {
+        // Profile does not exist, create it dynamically
+        const { data: newProfile, error: createError } = await supabase
+          .from('profiles')
+          .insert([
+            {
+              id: userId,
+              points: 0,
+              level: 1,
+              badges: [],
+              enrolled_courses: [],
+              quiz_history: []
+            }
+          ])
+          .select()
+          .single();
+
+        if (createError) {
+          console.error('Error creating default profile:', createError);
+        } else {
+          userProfile = newProfile;
+        }
+      } else if (error) {
         console.error('Error loading profile:', error);
       }
 
+      // Fetch courses from Supabase
+      const dbCourses = await getCoursesWithDetails();
+      const baseCourses = dbCourses && dbCourses.length > 0 ? dbCourses : INITIAL_COURSES;
+
       const history = userProfile?.quiz_history || [];
-      const userData: UserProfile = {
+      
+      // Reconstruct course progress based on user's quiz history (score >= 70%)
+      const completedLessonIds = new Set<string>();
+      history.forEach((h: any) => {
+        if (h.score >= 70) {
+          completedLessonIds.add(h.lessonId);
+        }
+      });
+
+      const updatedCourses = baseCourses.map(c => {
+        const newModules = c.modules.map(m => {
+          const newLessons = m.lessons.map(l => {
+            const isCompleted = completedLessonIds.has(l.id);
+            return { ...l, completed: isCompleted };
+          });
+          return { ...m, lessons: newLessons };
+        });
+
+        // Recalculate progress
+        let total = 0;
+        let completed = 0;
+        newModules.forEach(m => {
+          m.lessons.forEach(l => {
+            total++;
+            if (l.completed) completed++;
+          });
+        });
+        const progress = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+        return {
+          ...c,
+          modules: newModules,
+          progress
+        };
+      });
+
+      const tempUserData: UserProfile = {
         name: name || email,
         points: userProfile?.points || 0,
         level: userProfile?.level || 1,
+        role: email === 'admin' ? 'admin' : (userProfile?.role || roleFromAuth || 'student'),
         badges: userProfile?.badges || [],
         enrolledCourses: userProfile?.enrolled_courses || [],
         quizHistory: history
       };
 
+      // Automatically sync/restore any badges that were earned but not saved
+      const verifiedBadges = checkAndAwardBadges(
+        tempUserData,
+        updatedCourses,
+        history,
+        (title, msg) => addNotification(title, msg, 'award')
+      );
+
+      const userData: UserProfile = {
+        ...tempUserData,
+        badges: verifiedBadges
+      };
+
       setUser(userData);
       setQuizHistory(history);
-      
-      // Reconstruct course progress based on user's quiz history (score >= 70%)
-      setCourses(prev => {
-        const completedLessonIds = new Set<string>();
-        history.forEach((h: any) => {
-          if (h.score >= 70) {
-            completedLessonIds.add(h.lessonId);
-          }
-        });
+      setCourses(updatedCourses);
 
-        return INITIAL_COURSES.map(c => {
-          const newModules = c.modules.map(m => {
-            const newLessons = m.lessons.map(l => {
-              const isCompleted = completedLessonIds.has(l.id);
-              return { ...l, completed: isCompleted };
-            });
-            return { ...m, lessons: newLessons };
-          });
-
-          // Recalculate progress
-          let total = 0;
-          let completed = 0;
-          newModules.forEach(m => {
-            m.lessons.forEach(l => {
-              total++;
-              if (l.completed) completed++;
-            });
-          });
-          const progress = total > 0 ? Math.round((completed / total) * 100) : 0;
-
-          return {
-            ...c,
-            modules: newModules,
-            progress
-          };
-        });
-      });
+      // If new badges were unlocked/recovered, save them to Supabase
+      const originalBadgesCount = userProfile?.badges?.length || 0;
+      if (verifiedBadges.length > originalBadgesCount) {
+        saveUserData(userData);
+      }
 
       setIsLoadingUser(false);
       return userData;
@@ -1483,6 +1617,7 @@ const App: React.FC = () => {
         name: name || email,
         points: 0,
         level: 1,
+        role: email === 'admin' ? 'admin' : (roleFromAuth || 'student'),
         badges: [],
         enrolledCourses: [],
         quizHistory: []
@@ -1503,13 +1638,45 @@ const App: React.FC = () => {
     }, 4000);
   };
 
-  // Adaptive Quiz — saves a quiz result (immutable, additive, no grading impact)
+  // Save quiz result and points atomically to prevent Supabase update race conditions
   const handleSaveQuizResult = (lessonId: string, score: number, difficulty: 'easy' | 'medium' | 'hard') => {
+    const pointsAwarded = score >= 70 ? 50 : 0;
+    
     setQuizHistory(prev => {
       const updatedHistory = addQuizResult(prev, lessonId, score, difficulty);
       setUser(u => {
         if (!u) return u;
-        const updatedUser = { ...u, quizHistory: updatedHistory };
+        
+        const newPoints = u.points + pointsAwarded;
+        const newLevel = Math.floor(newPoints / 500) + 1;
+        const levelUp = newLevel > u.level;
+        
+        if (levelUp) {
+          setTimeout(() => addNotification('Niveau Supérieur !', `Félicitations ! Vous avez atteint le niveau ${newLevel}.`, 'award'), 1000);
+        }
+
+        if (pointsAwarded > 0) {
+          addNotification('Points gagnés', `+${pointsAwarded} points ajoutés à votre profil.`, 'success');
+        }
+
+        const tempUser = { 
+          ...u, 
+          points: newPoints, 
+          level: newLevel
+        };
+
+        const updatedBadges = checkAndAwardBadges(
+          tempUser,
+          courses,
+          updatedHistory,
+          (title, msg) => addNotification(title, msg, 'award')
+        );
+
+        const updatedUser = { 
+          ...tempUser, 
+          badges: updatedBadges,
+          quizHistory: updatedHistory 
+        };
         saveUserData(updatedUser);
         return updatedUser;
       });
@@ -1527,7 +1694,7 @@ const App: React.FC = () => {
         title: structure.title || topic,
         description: structure.description || `Cours généré sur ${topic}`,
         instructor: 'Gemini AI',
-        thumbnail: `https://picsum.photos/seed/${topic}/400/225`,
+        thumbnail: `https://picsum.photos/seed/${encodeURIComponent(topic)}/400/225`,
         progress: 0,
         totalLessons: structure.modules.reduce((acc: number, m: any) => acc + m.lessons.length, 0),
         category: 'Généré par IA',
@@ -1540,7 +1707,7 @@ const App: React.FC = () => {
             duration: l.duration,
             completed: false,
             content: l.content || "Contenu généré par l'IA...",
-            videoUrl: 'dQw4w9WgXcQ' // Default placeholder video for generated content
+            videoUrl: l.videoUrl || 'bMknfKXIFA8' // Use AI generated video ID or safe React course fallback
           }))
         }))
       };
@@ -1554,40 +1721,25 @@ const App: React.FC = () => {
     }
   };
 
-  const updatePoints = (pts: number) => {
-    setUser(prev => {
-      if (!prev) return prev;
-      
-        const newPoints = prev.points + pts;
-        
-        // Dynamic Leveling Logic: 1 Level every 500 points
-        const newLevel = Math.floor(newPoints / 500) + 1;
-        const levelUp = newLevel > prev.level;
-
-        if (levelUp) {
-            setTimeout(() => addNotification('Niveau Supérieur !', `Félicitations ! Vous avez atteint le niveau ${newLevel}.`, 'award'), 1000);
-        }
-
-        // Check for point based badges
-        const marathonBadge = AVAILABLE_BADGES.find(b => b.id === 'b4');
-        if (marathonBadge && newPoints >= 1500 && !prev.badges.find(b => b.id === 'b4')) {
-             setTimeout(() => addNotification('Badge Débloqué !', `Vous avez obtenu le badge "${marathonBadge.name}"`, 'award'), 500);
-             
-             const updatedUser = { ...prev, points: newPoints, level: newLevel, badges: [...prev.badges, marathonBadge] };
-             
-             // Save to Supabase
-             saveUserData(updatedUser);
-             return updatedUser;
-        }
-        
-        addNotification('Points gagnés', `+${pts} points ajoutés à votre profil.`, 'success');
-        
-        const updatedUser = { ...prev, points: newPoints, level: newLevel };
-        
-        // Save to Supabase
-        saveUserData(updatedUser);
-        return updatedUser;
-    });
+  // Helper function to handle course selection and auto-enrollment
+  const handleSelectCourse = (course: Course) => {
+    setSelectedCourse(course);
+    
+    // Enroll the user in the course if not already enrolled (only for logged-in students)
+    if (user && user.role !== 'admin') {
+      const isEnrolled = user.enrolledCourses?.includes(course.id);
+      if (!isEnrolled) {
+        setUser(prev => {
+          if (!prev) return prev;
+          const updatedUser = {
+            ...prev,
+            enrolledCourses: [...(prev.enrolledCourses || []), course.id]
+          };
+          saveUserData(updatedUser);
+          return updatedUser;
+        });
+      }
+    }
   };
 
   // Save user data to Supabase
@@ -1598,14 +1750,14 @@ const App: React.FC = () => {
 
       const { error } = await supabase
         .from('profiles')
-        .update({
+        .upsert({
+          id: authUser.id,
           points: userData.points,
           level: userData.level,
           badges: userData.badges || [],
           enrolled_courses: userData.enrolledCourses || [],
           quiz_history: userData.quizHistory || []
-        })
-        .eq('id', authUser.id);
+        }, { onConflict: 'id' });
 
       if (error) {
         console.error('Error saving user data:', error);
@@ -1641,14 +1793,6 @@ const App: React.FC = () => {
             if (newProgress === 100 && c.progress < 100) {
                  setTimeout(() => {
                      addNotification('Cours Terminé !', `Félicitations, vous avez complété "${c.title}"`, 'success');
-                     
-                     // Check specific badge logic (simple demo logic)
-                     const certBadge = AVAILABLE_BADGES.find(b => b.id === 'b3');
-                     // This is a simplified check. In real app, we'd check actual count of completed courses in UserProfile
-                     if (certBadge && !user.badges.find(b => b.id === 'b3')) {
-                         addNotification('Nouveau Badge !', `"${certBadge.name}" débloqué.`, 'award');
-                         setUser(u => ({ ...u, badges: [...u.badges, certBadge] }));
-                     }
                  }, 500);
             }
 
@@ -1658,18 +1802,38 @@ const App: React.FC = () => {
                 progress: newProgress
             };
         });
+
+        setUser(u => {
+            if (!u) return u;
+            const updatedBadges = checkAndAwardBadges(
+              u,
+              updatedCourses,
+              quizHistory,
+              (title, msg) => addNotification(title, msg, 'award')
+            );
+            const updatedUser = { ...u, badges: updatedBadges };
+            saveUserData(updatedUser);
+            return updatedUser;
+        });
+
         return updatedCourses;
     });
   };
 
+  const isAdmin = user?.role === 'admin';
+  const activeView = view === 'admin' && !isAdmin ? 'dashboard' : view;
+
   if (!isAuthenticated || isLoadingUser || !user) {
     if (!isAuthenticated) {
-      return <LoginPage onLogin={(name, email, userId) => {
+      return <LoginPage onLogin={(name, email, userId, role) => {
           if (userId && email) {
             // Load actual user data from Supabase
-            loadUserData(userId, email, name || '').then(() => {
+            loadUserData(userId, email, name || '', role).then((loadedUser) => {
               addNotification('Connexion réussie', `Bienvenue ${name || email}!`, 'success');
               setIsAuthenticated(true);
+              if (email === 'admin' || role === 'admin' || loadedUser?.role === 'admin') {
+                setView('admin');
+              }
             });
           } else {
             // Fallback (should not happen with new auth system)
@@ -1677,6 +1841,7 @@ const App: React.FC = () => {
               name: name || 'Utilisateur',
               points: 0,
               level: 1,
+              role: role || 'student',
               badges: [],
               enrolledCourses: []
             };
@@ -1697,12 +1862,20 @@ const App: React.FC = () => {
     );
   }
 
+  if (activeView === 'admin' && isAdmin) {
+    return <AdminDashboard onLogout={() => {
+      setIsAuthenticated(false);
+      setUser(null);
+      setView('dashboard');
+    }} />;
+  }
+
   return (
     <div className="bg-slate-50 min-h-screen font-sans">
-      <Sidebar activeView={view} setView={(v) => {
+      <Sidebar activeView={activeView} setView={(v) => {
          setView(v);
          setSelectedCourse(null);
-      }} />
+      }} isAdmin={isAdmin} />
 
       <ToastContainer notifications={notifications} onClose={(id) => setNotifications(prev => prev.filter(n => n.id !== id))} />
 
@@ -1717,25 +1890,25 @@ const App: React.FC = () => {
         <CoursePlayer 
           course={selectedCourse} 
           onBack={() => setSelectedCourse(null)}
-          onUpdatePoints={updatePoints}
+          onUpdatePoints={() => {}}
           onCompleteLesson={completeLesson}
           quizHistory={quizHistory}
           onSaveQuizResult={handleSaveQuizResult}
         />
-      ) : view === 'dashboard' ? (
+      ) : activeView === 'dashboard' ? (
         <Dashboard 
           user={user} 
           courses={courses} 
-          onSelectCourse={(c) => setSelectedCourse(c)}
+          onSelectCourse={handleSelectCourse}
           onGenerateCourse={() => setIsGeneratorOpen(true)}
         />
-      ) : view === 'explore' ? (
-          <Explore courses={courses} onSelectCourse={(c) => setSelectedCourse(c)} />
-      ) : view === 'certificates' ? (
+      ) : activeView === 'explore' ? (
+          <Explore courses={courses} onSelectCourse={handleSelectCourse} />
+      ) : activeView === 'certificates' ? (
           <Certificates courses={courses} user={user} quizHistory={quizHistory} />
-      ) : view === 'suivi' ? (
-          <PersonalDashboard user={user} courses={courses} quizHistory={quizHistory} onSelectCourse={(c) => setSelectedCourse(c)} />
-      ) : view === 'profile' ? (
+      ) : activeView === 'suivi' ? (
+          <PersonalDashboard user={user} courses={courses} quizHistory={quizHistory} onSelectCourse={handleSelectCourse} />
+      ) : activeView === 'profile' ? (
           <Profile user={user} courses={courses} onLogout={() => setIsAuthenticated(false)} />
       ) : null}
     </div>

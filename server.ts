@@ -1,7 +1,9 @@
-import express, { Express, Request, Response } from 'express';
+import express from 'express';
+import type { Express, Request, Response } from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 dotenv.config();
 
@@ -11,12 +13,37 @@ const port = process.env.API_PORT || 5000;
 // Initialize Supabase Client
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://qqarfuygnhomwbpzegfx.supabase.co';
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFxYXJmdXlnbmhvbXdicHplZ2Z4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjQ3MTU3NDUsImV4cCI6MjA4MDI5MTc0NX0.NtJjoFvKaqn7SBC0q4YTONe2Ygeyt3xI3kc0-Q9yBt0';
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const adminSupabase: SupabaseClient = createClient(
+  SUPABASE_URL,
+  SUPABASE_SERVICE_ROLE_KEY || SUPABASE_ANON_KEY
+);
 
 // Middleware
 app.use(cors());
 app.use(express.json());
+
+const normalizeRole = (role: unknown): 'student' | 'admin' => {
+  return role === 'admin' ? 'admin' : 'student';
+};
+
+const formatAdminUser = (user: any) => ({
+  ...user,
+  role: normalizeRole(user?.role),
+});
+
+const ensureAdminAccess = (res: Response) => {
+  if (!SUPABASE_SERVICE_ROLE_KEY) {
+    res.status(503).json({
+      error: 'Admin access requires SUPABASE_SERVICE_ROLE_KEY in the backend environment',
+    });
+    return false;
+  }
+
+  return true;
+};
 
 // ============== CLIENTS ENDPOINTS ==============
 
@@ -357,6 +384,111 @@ app.get('/api/health', async (req: Request, res: Response) => {
     res.json({ status: 'API is running', database: 'Supabase connected' });
   } catch (error) {
     res.status(500).json({ status: 'API is running', database: 'Supabase connection failed', error });
+  }
+});
+
+// ============== ADMIN ENDPOINTS ==============
+
+// Get all admin users
+app.get('/api/admin/users', async (req: Request, res: Response) => {
+  try {
+    if (!ensureAdminAccess(res)) return;
+
+    const { data, error } = await adminSupabase
+      .from('profiles')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+
+    res.json((data || []).map(formatAdminUser));
+  } catch (error: any) {
+    console.error('Error fetching admin users:', error);
+    res.status(500).json({ error: 'Failed to fetch admin users' });
+  }
+});
+
+// Get single admin user by ID
+app.get('/api/admin/users/:id', async (req: Request, res: Response) => {
+  try {
+    if (!ensureAdminAccess(res)) return;
+
+    const { data, error } = await adminSupabase
+      .from('profiles')
+      .select('*')
+      .eq('id', req.params.id)
+      .single();
+
+    if (error) {
+      if (error.code === 'PGRST116') {
+        return res.status(404).json({ error: 'User not found' });
+      }
+      throw error;
+    }
+
+    if (!data) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    res.json(formatAdminUser(data));
+  } catch (error: any) {
+    console.error('Error fetching admin user:', error);
+    res.status(500).json({ error: 'Failed to fetch admin user' });
+  }
+});
+
+// Update admin user role
+app.put('/api/admin/users/:id/role', async (req: Request, res: Response) => {
+  const { role } = req.body;
+
+  try {
+    if (!ensureAdminAccess(res)) return;
+
+    if (role !== 'student' && role !== 'admin') {
+      return res.status(400).json({ error: 'Role must be student or admin' });
+    }
+
+    const { data, error } = await adminSupabase
+      .from('profiles')
+      .update({ role })
+      .eq('id', req.params.id)
+      .select('*')
+      .single();
+
+    if (error) {
+      if (error.code === 'PGRST116') {
+        return res.status(404).json({ error: 'User not found' });
+      }
+      throw error;
+    }
+
+    if (!data) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    res.json({ message: 'User role updated', data: formatAdminUser(data) });
+  } catch (error: any) {
+    console.error('Error updating admin user role:', error);
+    res.status(500).json({ error: 'Failed to update user role' });
+  }
+});
+
+// Delete admin user
+app.delete('/api/admin/users/:id', async (req: Request, res: Response) => {
+  try {
+    if (!ensureAdminAccess(res)) return;
+
+    const { error } = await adminSupabase
+      .from('profiles')
+      .delete()
+      .eq('id', req.params.id);
+
+    if (error) throw error;
+
+    res.json({ message: 'User deleted' });
+  } catch (error: any) {
+    console.error('Error deleting admin user:', error);
+    res.status(500).json({ error: 'Failed to delete user' });
   }
 });
 

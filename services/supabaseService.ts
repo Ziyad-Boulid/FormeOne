@@ -224,6 +224,76 @@ export async function deleteCourse(id: string | number) {
   }
 }
 
+export async function getCoursesWithDetails() {
+  try {
+    const { data: coursesData, error: coursesError } = await supabase
+      .from('courses')
+      .select('*')
+      .eq('status', 'published')
+      .order('created_at', { ascending: true });
+    
+    if (coursesError) throw coursesError;
+    
+    const fullCourses = await Promise.all(
+      (coursesData || []).map(async (course) => {
+        const { data: modulesData, error: modulesError } = await supabase
+          .from('modules')
+          .select('*')
+          .eq('course_id', course.id)
+          .order('module_order', { ascending: true });
+        
+        if (modulesError) throw modulesError;
+        
+        const modules = await Promise.all(
+          (modulesData || []).map(async (module) => {
+            const { data: lessonsData, error: lessonsError } = await supabase
+              .from('lessons')
+              .select('*')
+              .eq('module_id', module.id)
+              .order('lesson_order', { ascending: true });
+            
+            if (lessonsError) throw lessonsError;
+            
+            const lessons = (lessonsData || []).map(l => ({
+              id: 'l' + l.id,
+              title: l.title,
+              duration: l.duration || '10 min',
+              completed: false,
+              content: l.content || '',
+              videoUrl: l.video_url || undefined
+            }));
+            
+            return {
+              id: 'm' + module.id,
+              title: module.title,
+              lessons
+            };
+          })
+        );
+        
+        return {
+          id: 'c' + course.id,
+          title: course.title,
+          description: course.description || '',
+          instructor: course.instructor,
+          thumbnail: (!course.thumbnail || course.thumbnail.trim() === '' || course.thumbnail === 'null' || course.thumbnail === 'undefined')
+            ? `https://picsum.photos/seed/${encodeURIComponent(course.title)}/400/225`
+            : course.thumbnail,
+          progress: 0,
+          totalLessons: course.total_lessons || 0,
+          category: course.category || 'Général',
+          modules
+        };
+      })
+    );
+    
+    return fullCourses;
+  } catch (error) {
+    console.error('Error fetching courses with details:', error);
+    return [];
+  }
+}
+
 // ============== ENROLLMENTS ==============
 
 export async function getClientEnrollments(clientId: string | number) {

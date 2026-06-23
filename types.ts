@@ -40,6 +40,8 @@ export interface Badge {
   earnedAt?: Date;
 }
 
+export type UserRole = 'student' | 'admin';
+
 export interface UserProfile {
   name: string;
   points: number;
@@ -47,6 +49,7 @@ export interface UserProfile {
   badges: Badge[];
   enrolledCourses: string[]; // Course IDs
   quizHistory?: QuizHistoryEntry[];
+  role?: 'student' | 'admin';
 }
 
 export interface Comment {

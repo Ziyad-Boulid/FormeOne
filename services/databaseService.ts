@@ -10,6 +10,7 @@ export {
   createCourse,
   updateCourse,
   deleteCourse,
+  getCoursesWithDetails,
   getClientEnrollments,
   enrollClientInCourse,
   updateEnrollment,

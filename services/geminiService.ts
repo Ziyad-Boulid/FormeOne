@@ -6,13 +6,13 @@ const ai = new GoogleGenAI({ apiKey: process.env.API_KEY || '' });
 
 const MODEL_NAME = 'gemini-2.5-flash';
 
-export const generateCourseStructure = async (topic: string): Promise<any> => {
+export const generateCourseStructure = async (topic: string, lessonCount?: number): Promise<any> => {
   try {
     const response = await ai.models.generateContent({
       model: MODEL_NAME,
       contents: `Crée une structure de cours complète sur le sujet : "${topic}".
-      Le cours doit avoir 3 modules, et chaque module doit avoir 2 à 3 leçons.
-      Pour chaque leçon, fournis un titre, une durée estimée (ex: "10 min") et un court résumé de contenu texte.`,
+      Le cours doit comporter 3 modules. En tout, le cours doit contenir exactement ${lessonCount || 6} leçons réparties de manière équilibrée sur ces 3 modules.
+      Pour chaque leçon, fournis un titre, une durée estimée (ex: "10 min"), un court résumé de contenu texte (content), et un identifiant de vidéo YouTube éducative de 11 caractères (videoUrl) qui correspond de près au sujet (ex: 'bMknfKXIFA8' pour React, 'rfscVS0vtbw' pour Python, 'OXGznpKZ_sA' pour CSS, 'sByzHoiYFX0' pour le design, etc.). N'utilise que de vrais identifiants de tutoriels éducatifs populaires et libres d'intégration.`,
       config: {
         responseMimeType: "application/json",
         responseSchema: {
@@ -33,8 +33,10 @@ export const generateCourseStructure = async (topic: string): Promise<any> => {
                       properties: {
                         title: { type: Type.STRING },
                         duration: { type: Type.STRING },
-                        content: { type: Type.STRING, description: "Résumé détaillé du contenu de la leçon" }
-                      }
+                        content: { type: Type.STRING, description: "Résumé détaillé du contenu de la leçon" },
+                        videoUrl: { type: Type.STRING, description: "ID YouTube de 11 caractères pour une vidéo éducative pertinente" }
+                      },
+                      required: ["title", "duration", "content", "videoUrl"]
                     }
                   }
                 }

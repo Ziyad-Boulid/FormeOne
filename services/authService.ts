@@ -1,11 +1,19 @@
 import { supabase } from './supabaseService';
+import { UserRole } from '../types';
 
 // ============== AUTHENTICATION ==============
+
+const DEFAULT_ROLE: UserRole = 'student';
+
+const normalizeRole = (role: unknown): UserRole => {
+  return role === 'admin' ? 'admin' : DEFAULT_ROLE;
+};
 
 export interface AuthUser {
   id: string;
   email: string;
   name?: string;
+  role?: UserRole;
 }
 
 export interface AuthResponse {
@@ -25,7 +33,8 @@ export async function registerUser(email: string, password: string, name: string
       password,
       options: {
         data: {
-          name: name
+          name,
+          role: DEFAULT_ROLE,
         }
       }
     });
@@ -34,6 +43,7 @@ export async function registerUser(email: string, password: string, name: string
     if (!authData.user) throw new Error('No user returned from signup');
 
     // Then create user profile in the users table
+    // Role is stored in auth metadata and the app-level profile layer, not the users table.
     const { error: profileError } = await supabase
       .from('users')
       .insert([
@@ -47,12 +57,29 @@ export async function registerUser(email: string, password: string, name: string
 
     if (profileError) throw profileError;
 
+    // Also create default entry in profiles table
+    const { error: profilesInsertError } = await supabase
+      .from('profiles')
+      .insert([
+        {
+          id: authData.user.id,
+          points: 0,
+          level: 1,
+          badges: [],
+          enrolled_courses: [],
+          quiz_history: []
+        }
+      ]);
+
+    if (profilesInsertError) throw profilesInsertError;
+
     return {
       success: true,
       user: {
         id: authData.user.id,
         email: authData.user.email || '',
-        name: name
+        name: name,
+        role: DEFAULT_ROLE
       }
     };
   } catch (error: any) {
@@ -95,7 +122,8 @@ export async function loginUser(email: string, password: string): Promise<AuthRe
       user: {
         id: authData.user.id,
         email: authData.user.email || '',
-        name: userProfile?.name || authData.user.user_metadata?.name || ''
+        name: userProfile?.name || authData.user.user_metadata?.name || '',
+        role: normalizeRole(userProfile?.role ?? authData.user.user_metadata?.role)
       }
     };
   } catch (error: any) {
@@ -158,7 +186,8 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
     return {
       id: user.id,
       email: user.email || '',
-      name: userProfile?.name || user.user_metadata?.name || ''
+      name: userProfile?.name || user.user_metadata?.name || '',
+      role: normalizeRole(userProfile?.role ?? user.user_metadata?.role)
     };
   } catch (error) {
     console.error('Get user error:', error);
